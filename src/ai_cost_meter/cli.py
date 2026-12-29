@@ -1,6 +1,7 @@
 """入口。読むだけで、記録には何も書かない。通信もしない。"""
 import argparse
 import sys
+import time
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +42,7 @@ def show(prices, calls, bad, out):
         p(f"  {k}: {n:,} 回 {_usd(v)} ({_share(v, s['total'])})")
     p("\n[会話の長さと、1回の費用]")
     for name, n, v, r in by_size(prices, calls):
-        p(f"  {name}: {n:,} 回 1回 {_usd(v)}(うち、安く読みなおす分 {_usd(r)})")
+        p(f"  {name}: {n:,} 回 ({_share(v * n, s['total'])}) 1回 {_usd(v)}(うち、安く読みなおす分 {_usd(r)})")
     packed = s["misses"].pop(PACKED, None)
     p("\n[もう一度はじめから読んだ回と、余計にかかった額]")
     for k, (n, v) in sorted(s["misses"].items(), key=lambda x: -x[1][1]):
@@ -53,7 +54,7 @@ def show(prices, calls, bad, out):
     for k, n in s["unknown"].items():
         p(f"\n注意: {k} は値段の表に無いので、{n} 回を合計に入れていません。")
     if bad:
-        p(f"\n注意: 読めなかった行が {bad} 行あります。")
+        p(f"\n注意: 読めなかった行が {bad} 行あります(書きかけで切れた行など。問い合わせの回数に比べて少なければ、気にしなくて大丈夫です)。")
 
 
 def show_jobs(jobs, rest, unpriced, out):
@@ -87,6 +88,20 @@ def show_sessions(prices, calls, out):
         print(f"  {k[:8]}: {a.astimezone():%m-%d %H:%M} 〜 {b.astimezone():%m-%d %H:%M} / {n:,} 回 / {_usd(v)} / いちばん長いとき {top:,}", file=out)
 
 
+def _waiting():
+    """記録が多いと1分を超える。止まったと思われないように、進み具合を画面の側(標準エラー)に出す。"""
+    last = time.monotonic()
+
+    def tick(i, n):
+        nonlocal last
+        if i == 0:
+            print(f"記録を数えています({n:,} ファイル)。多いと1〜2分かかります", file=sys.stderr, flush=True)
+        elif time.monotonic() - last >= 10:
+            last = time.monotonic()
+            print(f"  {i:,} / {n:,} ファイル", file=sys.stderr, flush=True)
+    return tick
+
+
 def main(argv=None, out=None):
     out = out or sys.stdout
     a = argparse.ArgumentParser(prog="ai-cost-meter", description="Claude Code の手元の記録から、費用と余計にかかった理由を数えます。読むだけです。")
@@ -102,7 +117,7 @@ def main(argv=None, out=None):
         if not Path(o.folder).expanduser().is_dir():
             raise JobError(f"フォルダーが見つかりません: {o.folder}")
         prices = load_prices(o.prices)
-        calls, bad = read_calls(o.folder)
+        calls, bad = read_calls(o.folder, _waiting())
         if o.since:
             calls = [c for c in calls if c.at >= _day(o.since)]
         if o.until:

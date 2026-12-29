@@ -1,6 +1,8 @@
 import io
 import json
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +13,7 @@ from ai_cost_meter.reader import read_calls
 
 T0 = datetime(2026, 12, 1, 1, 0, tzinfo=timezone.utc)
 P = load_prices()
+SAMPLES = Path(__file__).resolve().parent.parent / "sample-data"
 
 
 def line(n, minute, *, model="claude-opus-5-6", plain=0, w5=0, w1=0, read=0, out=0, think=0, sub=False, session="s1", speed="standard"):
@@ -251,3 +254,17 @@ def test_別のモデルとの比べは同じ回どうし(tmp_path):
     out = io.StringIO()
     main([str(tmp_path / "logs"), "--if-model", "claude-sonnet-5-6"], out)
     assert "$2.00 → $1.00" in out.getvalue()
+
+
+def test_数えている間は進み具合を画面の側だけに出す(capsys):
+    out = io.StringIO()
+    assert main([str(SAMPLES / "logs")], out) == 0
+    assert "数えています(3 ファイル)" in capsys.readouterr().err
+    assert "数えています" not in out.getvalue()
+
+
+def test_長さごとの割合は足すと全部になる():
+    out = io.StringIO()
+    main([str(SAMPLES / "logs")], out)
+    part = out.getvalue().split("[会話の長さと、1回の費用]")[1].split("[")[0]
+    assert abs(sum(int(x) for x in re.findall(r"回 \((\d+)%\)", part)) - 100) <= 2

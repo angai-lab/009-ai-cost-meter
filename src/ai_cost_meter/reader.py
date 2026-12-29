@@ -41,11 +41,13 @@ def _born(path):
     return getattr(s, "st_birthtime", s.st_mtime), str(path)
 
 
-def read_calls(folder):
+def read_calls(folder, tick=lambda i, n: None):
     """フォルダーの下の記録を全部読む。戻り値は (問い合わせの一覧, 読めなかった行の数)。"""
     found, bad = {}, 0
     # 写しより元のほうが先に作られる。先に作られたファイルから読み、元の会話の分として数える
-    for path in sorted(Path(folder).expanduser().rglob("*.jsonl"), key=_born):
+    paths = sorted(Path(folder).expanduser().rglob("*.jsonl"), key=_born)
+    for i, path in enumerate(paths):
+        tick(i, len(paths))
         compacted, last = False, {}
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
