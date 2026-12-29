@@ -1,5 +1,7 @@
 # ai-cost-meter
 
+> SOLUTION #009 / 記事: https://note.com/angai_lab/n/nb32ec7b46d0c
+
 Claude Code が手元に残している記録から、**何に費用がかかったか**と、**仕事が1件終わるまでにいくらかかったか**を数えるツールです。
 
 - 読むだけです。記録を変えません。通信しません。AI も呼びません
