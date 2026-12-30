@@ -48,12 +48,44 @@ class Job:
 
 
 def _rows(path):
+    """(見出し, [(行番号, 値のリスト), ...])。行番号は、メモ帳などで開いたときの、その行の始まり。"""
     raw = Path(path).read_bytes()
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp932")     # 日本語の Excel が保存した CSV
-    return list(csv.DictReader(io.StringIO(text, newline="")))
+    head, rows, line = [], [], 1
+    try:
+        # strict にしないと、閉じていない引用符の後ろが、ファイルの終わりまで1つの値になっても誤りにならない
+        reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+        for r in reader:
+            if _swallowed(r, len(head)):
+                raise JobError(_broken_quotes(line))
+            if line == 1:
+                head = r
+            elif r:
+                rows.append((line, r))
+            line = reader.line_num + 1
+    except csv.Error:
+        raise JobError(_broken_quotes(line)) from None
+    return head, rows
+
+
+def _swallowed(row, width):
+    """閉じていない引用符が、続く行を1つの値に飲み込んだ形か。width は見出しの欄の数(見出しを調べるときは 0)。
+
+    閉じ忘れが2つだと対になり、csv は誤りにしない。飲み込んだ行には、値の中に改行と1行分のカンマが残る。
+    カンマは行の全部の値で数える。閉じ忘れが4つあると、改行の無い値にも分かれて入るため。
+    """
+    if not any("\n" in v or "\r" in v for v in row):
+        return False
+    return 0 < width < len(row) or sum(v.count(",") for v in row) >= max(1, width - 1)
+
+
+def _broken_quotes(line):
+    # 値は書かない。どこで行が切れるか決められないので、読めた行だけで計算もしない(消えた仕事に気づけない)
+    return (f'jobs.csv の {line} 行目から始まる行: 引用符(")の対応が崩れています。続く行が1つの値に飲み込まれて消えるので、計算しません。'
+            "余分な引用符を消すか、値の終わりを引用符で閉じてください。引用符が正しいなら、値の中の改行を外してください(改行とカンマの多い行は、崩れた形と見分けられません)")
 
 
 def _when(text, row, name):
@@ -65,14 +97,18 @@ def _when(text, row, name):
 
 
 def read_jobs(path, prices, calls):
-    rows = _rows(path)
+    head, rows = _rows(path)
     need = {"仕事", "種類", "開始", "終了", "結果"}
-    if not rows or not need <= set(rows[0]):
+    if not rows or not need <= set(head):
         raise JobError("jobs.csv の1行目を「仕事,種類,開始,終了,結果,会話」にして、2行目から書いてください")
     spans, jobs, used, unpriced = [], {}, set(), 0
-    for n, r in enumerate(rows, 2):
-        if None in r.values():
+    for n, values in rows:
+        if len(values) < len(head):
             raise JobError(f"jobs.csv の {n} 行目: 欄が足りません")
+        if len(values) > len(head):    # 余りを捨てると、会話の番号が消えたり、ずれた値で数えたりする
+            raise JobError(f"jobs.csv の {n} 行目: 欄が見出しより多いです。値の中にカンマがあるなら、その値を引用符(\")で囲んでください。"
+                           "余分なカンマなら消し、見出しに無い欄なら1行目に見出しを足してください")
+        r = dict(zip(head, values))
         if r["結果"].strip() not in RESULTS:
             raise JobError(f"jobs.csv の {n} 行目:「結果」は {'・'.join(RESULTS)} のどれかにしてください")
         a, b = _when(r["開始"], n, "開始"), _when(r["終了"], n, "終了")

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-cost-meter"
-version = "0.1.0"
+version = "0.1.1"
 description = "Claude Code の手元の記録から、仕事1件あたりの費用と、余計にかかった理由を数えるローカルのツール"
 requires-python = ">=3.11"
 license = {text = "MIT"}

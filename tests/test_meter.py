@@ -160,6 +160,65 @@ def test_控えの書きまちがいは行を言う(tmp_path, row, word):
     assert word in str(e.value)
 
 
+HEAD = "仕事,種類,開始,終了,結果,会話"
+
+
+def row(name, minute, talk="", more=""):
+    return f"{name},x,{at(minute)},{at(minute + 5)},完了,{talk}{more}"
+
+
+def stopped(d, text):
+    """止まったときの文を返す。控えに書いた値が文に出ていないことも、毎回見る。"""
+    p = d / "jobs.csv"
+    p.write_text(text, encoding="utf-8")
+    before = p.read_bytes()
+    with pytest.raises(JobError) as e:
+        read_jobs(p, P, [])
+    assert p.read_bytes() == before
+    assert "ひみつ" not in str(e.value)
+    return str(e.value)
+
+
+@pytest.mark.parametrize("head,bad", [
+    (HEAD, row("ひみつA", 10, "s1,ひみつ")),               # 会話の番号を2つ書いた
+    (HEAD, row("ひみつA", 10, "", ",")),                   # 余りが空
+    (HEAD, row("ひみつA,ひみつB", 10)),                    # 名前の中のカンマで、右の欄が全部ずれた
+    ("仕事,種類,開始,終了,結果", row("ひみつA", 10, "ひみつ")),  # 見出しに「会話」が無い
+])
+def test_見出しより欄の多い行は止める(tmp_path, head, bad):
+    first = row("前", 0) if head == HEAD else row("前", 0)[:-1]
+    assert "3 行目: 欄が見出しより多い" in stopped(tmp_path, f"{head}\n{first}\n{bad}\n")
+
+
+@pytest.mark.parametrize("rows", [
+    [row("A", 10, '"ひみつ'), row("B", 20), row("C", 30)],             # 1つ: ファイルの終わりまで飲み込む
+    [row("A", 10, '"'), row("B", 20, '"'), row("C", 30)],              # 2つ: 対になり、csv は誤りにしない
+    [row("A", 10, '"ひみつ'), row('B"', 20), row("C", 30)],
+    [row('"ひみつA', 10), row('B"', 20), row("C", 30)],
+    [row("A", 10, '"'), row("B", 20), row("C", 30, '"')],              # 2行を飲み込む
+    ['"' + row("A", 10)[:-4] + '","完了,', 'B,x"' + row("B", 20)[3:]],  # 4つ: 飲み込んだカンマが、改行の無い値にも分かれる
+    [row("A", 10, '"ひみつ')],                                          # 最後の行。飲み込む行が無く、値の形では分からない
+])
+def test_閉じていない引用符は止める(tmp_path, rows):
+    why = stopped(tmp_path, "\n".join([HEAD, row("前", 0), *rows]) + "\n")
+    assert "3 行目から始まる行" in why and "引用符" in why
+
+
+def test_見出しの閉じていない引用符も止める(tmp_path):
+    assert "1 行目から始まる行" in stopped(tmp_path, f'{HEAD},"メモ\n{row("A", 0)},"\n{row("B", 10)},\n')
+
+
+def test_行番号は空の行と値の中の改行も数える(tmp_path):
+    text = f'{HEAD},メモ\n{row("A", 0)},"1つめ\n2つめ"\n\nひみつ,x\n'
+    assert "5 行目: 欄が足りません" in stopped(tmp_path, text)
+
+
+def test_正しく囲んだ値はそのまま読む(tmp_path):
+    p = tmp_path / "jobs.csv"
+    p.write_text(f'{HEAD},メモ\n{row(chr(34) + "A,1" + chr(34), 0)},"1つめ\n2つめ, ""急ぎ"""\n{row("B", 10)},\n', encoding="utf-8")
+    assert [j.name for j in read_jobs(p, P, [])[0]] == ["A,1", "B"]
+
+
 def test_画面に会話の文を出さず記録も変えない(tmp_path, capsys):
     save(tmp_path / "logs", line(1, 0, w1=30_000, out=10), line(2, 70, w1=30_000, out=10))
     f = tmp_path / "logs" / "s1.jsonl"
